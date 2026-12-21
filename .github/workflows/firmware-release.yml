@@ -50,6 +50,8 @@ jobs:
           f7e449e2c8001d5ed4493a45d1f5f304c8910418e4074acdc8715079ef64e08a  common/bin/objdump
           HASHES
           echo "JIELI_TOOLCHAIN=$PWD" >> "$GITHUB_ENV"
+      - name: Check native audio and loader behavior
+        run: python3 tools/build.py test
       - run: python3 tools/build.py smk
       - name: Package the portable update
         shell: bash

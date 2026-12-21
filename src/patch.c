@@ -8,9 +8,11 @@
 typedef char payload_fits[(PAYLOAD<=AF_PATCH_BYTES)?1:-1];
 static unsigned char data[AF_PATCH_BYTES];
 static unsigned selection,current,pending,request_id,slot,bytes,status,occupancy[4],confirm,save_destination;
-static uint32_t read32(unsigned at){return (uint32_t)data[at]|(uint32_t)data[at+1]<<8|(uint32_t)data[at+2]<<16|(uint32_t)data[at+3]<<24;}
+static uint32_t word_at(const uint8_t *data,unsigned at){return (uint32_t)data[at]|(uint32_t)data[at+1]<<8|(uint32_t)data[at+2]<<16|(uint32_t)data[at+3]<<24;}
+static uint32_t read32(unsigned at){return word_at(data,at);}
 static void put32(unsigned at,uint32_t v){for(unsigned j=0;j<4;j++)data[at+j]=(unsigned char)(v>>(j*8));}
-static uint32_t hash(unsigned bytes){uint32_t h=2166136261u;for(unsigned i=0;i<bytes-4;i++)h=(h^data[i])*16777619u;return h;}
+static uint32_t hash_of(const uint8_t *data,unsigned bytes){uint32_t h=2166136261u;for(unsigned i=0;i<bytes-4;i++)h=(h^data[i])*16777619u;return h;}
+static uint32_t hash(unsigned n){return hash_of(data,n);}
 static float getfloat(unsigned i){union {uint32_t u;float f;} v;v.u=read32(12+i*4);return v.f;}
 static unsigned gate_byte(unsigned i){
  if(i<4)return vf_setting(8+i);
@@ -25,17 +27,23 @@ static void capture(void){
  for(unsigned i=0;i<36;i++)data[PAYLOAD-40+i]=gate_byte(i);
  put32(PAYLOAD-4,hash(PAYLOAD));bytes=PAYLOAD;
 }
-static int restore(unsigned n){
+int td_patch_valid(const uint8_t *data,unsigned n){
  if(n!=PAYLOAD&&n!=244u&&n!=188u)return 0;
- unsigned count=read32(8);
- if((count!=32&&count!=PARAMS)||n!=60+count*4+(n==PAYLOAD?36:0)||read32(0)!=0x31505354u||
-    read32(4)!=ENGINE_ID||read32(n-4)!=hash(n))return 0;
- for(unsigned i=0;i<count;i++){float v=getfloat(i);if(!(v>=me_params[i].lo&&v<=me_params[i].hi))return 0;}
- for(unsigned i=0;i<7;i++){int32_t v=(int32_t)read32(12+count*4+i*4);if(v<(i==5?-64:0)||v>(i==5?63:127))return 0;}
- if(read32(12+count*4+36)>0x7fff)return 0;
+ unsigned count=word_at(data,8);
+ if((count!=32&&count!=PARAMS)||n!=60+count*4+(n==PAYLOAD?36:0)||word_at(data,0)!=0x31505354u||
+    word_at(data,4)!=ENGINE_ID||word_at(data,n-4)!=hash_of(data,n))return 0;
+ for(unsigned i=0;i<count;i++){union{uint32_t u;float f;}bits={word_at(data,12+i*4)};float v=bits.f;if(!(v>=me_params[i].lo&&v<=me_params[i].hi))return 0;}
+ for(unsigned i=0;i<7;i++){int32_t v=(int32_t)word_at(data,12+count*4+i*4);if(v<(i==5?-64:0)||v>(i==5?63:127))return 0;}
+ if(word_at(data,12+count*4+36)>0x7fff)return 0;
  
- const uint8_t *gate=data+PAYLOAD-40;
+ const uint8_t *gate=n==PAYLOAD?data+PAYLOAD-40:data;
  if(n==PAYLOAD&&(gate[0]>1||gate[1]>1||gate[2]>4||gate[3]>100))return 0;
+ return 1;
+}
+static int restore(unsigned n){
+ if(!td_patch_valid(data,n))return 0;
+ unsigned count=read32(8);
+ const uint8_t *gate=data+PAYLOAD-40;
  for(unsigned i=0;i<4;i++)vf_set_setting(8+i,n==PAYLOAD?gate[i]:i==3?6:0);
  for(unsigned i=0;i<64;i++)vf_set_setting(12+i,n==PAYLOAD?(gate[4+i/2]>>(4*(i%2)))&15:15);
  for(unsigned i=0;i<count;i++)vf_set(i,getfloat(i));
@@ -115,7 +123,7 @@ int af_patch_draw(unsigned view,unsigned playing){
  ui_text(8,130,224,UI_INK,view==10?"P1 CONFIRM / P2 CANCEL":"P1 LOAD / P2 HOME");
  if(view!=10)ui_text(8,156,224,UI_INK,"P3 SAVE / P4 BANKS");
  #ifdef TD_BOARD
- if(selection>=64)ui_text(8,205,224,UI_ORANGE,"RAM / UNTIL OFF");
+ if(selection>=64)ui_text(8,205,224,UI_ORANGE,"USER / FLASH");
 #endif
  ui_text(8,185,224,status==AF_PATCH_ERROR?UI_ORANGE:UI_MUTED,status==AF_PATCH_BUSY?"STORAGE BUSY":status==AF_PATCH_ERROR?"STORAGE FAILED / EMPTY":status==AF_PATCH_SAVED?"SAVED":status==AF_PATCH_LOADED?"LOADED":"");
  }ui_text(8,UI_FOOT,224,playing?UI_ORANGE:UI_MUTED,playing?"PLAY":"STOP");return 1;

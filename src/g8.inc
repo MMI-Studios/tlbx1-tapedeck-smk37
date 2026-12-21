@@ -44,11 +44,12 @@ static void g8_process(int32_t *out,unsigned n,unsigned step){
  for(unsigned i=0;i<n;i++){
   g8_head=index&63;
   float target=g8[0]?g8[4+g8_head]*(1.f/15):1;
+  float previous=g8_gain;
   g8_gain+=(target-g8_gain)*alpha;
-  if(!g8[0]&&g8_gain>.9999f)g8_gain=1;
+  if(!g8[0]&&(g8_gain>.9999f||g8_gain==previous))g8_gain=1;
   out[2*i]=(int32_t)(out[2*i]*g8_gain);
   out[2*i+1]=(int32_t)(out[2*i+1]*g8_gain);
-  if(!clock_wait&&(rem+=mult)>=step){rem-=step;index++;}
+  if((!playing||!clock_wait)&&(rem+=mult)>=step){rem-=step;index++;}
  }
  g8_free=(phase+n)%(step*64);
 }
