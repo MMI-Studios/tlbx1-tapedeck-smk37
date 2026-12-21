@@ -94,6 +94,7 @@ static void polyphony(unsigned n){
  gate();
 }
 void af_init(void){g8_init();td_clear_locks();target=SPEED;edited=clock_wait=0;fe_init(&engine);vf_fx_init();for(unsigned s=0;s<2;s++)for(unsigned k=0;k<128;k++)keys[s][k]=order[s][k]=0;for(unsigned i=0;i<128;i++)steps[i]=0;mask[0]=0x8fffffff;mask[1]=mask[2]=0;mask[ME_LEVEL/32]&=~(1u<<(ME_LEVEL%32));view=V_HOME;bank=modbank=envbank=page=shift=buttons=pads=playing=hold=sustain=position=elapsed=selected=global=visual=preset=loaded=dirty=clock_=0;octave=0;tempo=120;master=90;editpad=16;af_visual_reset();af_patch_reset();}
+void af_reset_controls(void){shift=buttons=pads=0;editpad=16;}
 void af_release(void){armed=0;reset_motion();for(unsigned s=0;s<2;s++)for(unsigned k=0;k<128;k++)keys[s][k]=0;hold=sustain=playing=0;fe_release(&engine);}
 void af_key(unsigned n,unsigned v){if(n>=128)return;keys[0][n]=v;if(v){order[0][n]=++clock_;note(n,n);}gate();}
 /* USB MIDI device settings (Global MIDI page; not saved, defaults at power-on):
@@ -168,7 +169,7 @@ void af_button(unsigned b,int down,unsigned ms){(void)ms;if(b>=AC_BUTTON_COUNT)r
  if(af_patch_button(&view,b,shift))return;
  if(view==V_CONFIRM&&(b==AC_PARA||b==AC_LEFT)){if(b==AC_PARA)load();view=V_PATCH;return;}
  if(b==AC_REC){armed=!armed;reset_motion();return;}
- if(b==AC_PLAY){reset_motion();playing=!playing;elapsed=position=0;if(!playing){fe_off(&engine,256);gate();}}
+ if(b==AC_PLAY){position=0;seq_run(!playing,1);}
  else if(b==AC_PARA){view=shift?V_MOD:V_SOUND;modbank=bank=0;}
  else if(b==AC_GLOBE){view=shift?V_HOME:view==V_GLOBAL?V_HOME:V_GLOBAL;global=0;}
  else if(b==AC_FX)view=shift?V_G8:V_FX;else if(b==AC_SEQ)view=V_SEQUENCE;
@@ -182,7 +183,7 @@ void af_pad(unsigned p,int down){if(p>=16)return;unsigned bit=1u<<p,old=pads&bit
   if(view==V_SEQUENCE&&!edited)steps[selected]=steps[selected]?0:49;
   editpad=16;
  }}if(!down||old)return;if(!shift&&af_patch_pad(&view,p))return;
- if(shift){shift_used=1;if(p==1)view=V_SEQUENCE;else if(p==2){view=V_SOUND;bank=0;}else if(p==3)view=V_MIXER;else if(p==5){view=V_MASK;bank=0;}else if(p==7)view=V_MOD;else if(p==15)view=AC_VIEW_VIS;return;}
+ if(shift){shift_used=1;if(p==1)view=V_SEQUENCE;else if(p==2){view=V_SOUND;bank=0;}else if(p==3)view=V_MIXER;else if(p==4){view=V_SOUND;bank=2;}else if(p==5){view=V_MASK;bank=0;}else if(p==7)view=V_MOD;else if(p==15)view=AC_VIEW_VIS;return;}
  if(view==V_HOME){if(p<3){view=V_SOUND;bank=p;}else if(p==4||p==5){view=V_MOD;modbank=p-4;}else if(p==6)view=V_MIXER;else if(p==7)view=V_SEQUENCE;else if(p==8){view=V_PATCH;preset=loaded;af_patch_select(loaded);}else if(p==9){view=V_GLOBAL;global=0;}else if(p==10){view=V_MASK;bank=0;}else if(p==12)view=V_FX;else if(p==15)view=AC_VIEW_VIS;}
  else if(view==V_PATCH){if(!p)view=V_CONFIRM;else if(p==1)view=V_HOME;}
  else if(view==V_G8){g8_sel=(g8_sel&48)+p;g8[4+g8_sel]=g8[4+g8_sel]?0:15;dirty=1;}
@@ -248,6 +249,7 @@ void af_wheel(unsigned w,int v){
  }
 }
 void af_render_q15(int32_t*out,unsigned frames){while(frames){unsigned n=frames>32?32:frames,step=FE_RATE*15/tempo;engine.tempo=(float)tempo;engine.glide=vf_fx_get(VF_GLIDE)/127.f;
+ if(playing&&!midi_clock&&elapsed>=step){elapsed=0;position=(position+1)%128;}
  if(playing&&!clock_wait){if(!elapsed){if(armed)for(unsigned p=0;p<FE_COUNT;p++)if(motion[p])locks[position][p]=motion[p];fe_off(&engine,256);if(steps[position]&&(rand32()%10000)<(unsigned)(step_value(position,ME_PROB)*100))note(256,steps[position]-1);}if(elapsed>=step/2){
   for(unsigned i=0;i<engine.limit;i++)if(engine.voices[i].owner==256&&engine.voices[i].down){fe_off(&engine,256);gate();break;}
  }unsigned left=elapsed<step/2?step/2-elapsed:step-elapsed;if(!midi_clock&&n>left)n=left;}
@@ -290,7 +292,7 @@ static void parameter_row(unsigned k,unsigned p){
  else if(p==SYNC)t=sync[n];
  else if(p==SOURCE)t=n?"INPUT":"TAPE";
  else if(me_params[p].discrete&&me_params[p].hi==1)t=n?"ON":"OFF";
- if(t)ui_row(k,me_params[p].label,t,engine.param[p],me_params[p].lo,me_params[p].hi);
+ if(t)ui_row(k,me_params[p].label,t,value,me_params[p].lo,me_params[p].hi);
  else row(k,me_params[p].label,value,me_params[p].lo,me_params[p].hi);
 }
 void af_draw(void){if(af_patch_draw(view,playing))return;const char*title=view==V_HOME?"TAPEDECK":view==V_SOUND?"SOUND":view==V_MOD?"GRAINS":view==V_ENV?"ENVELOPE":view==V_MASK?"RANDOM MASK":view==V_G8?"G8":view==V_FX?"EFFECTS":view==V_MIXER?"MIXER":view==V_SEQUENCE?"SEQUENCER":view==V_PATCH?"PRESETS":view==V_CONFIRM?"CONFIRM":view==AC_VIEW_VIS?"VISUALIZER":"GLOBAL";

@@ -66,7 +66,12 @@ void td_record(const int32_t*in,unsigned frames,float sos){
  for(unsigned i=0;i+1<frames;i+=2){
   float x=(in[i*2]+in[i*2+1]+in[i*2+2]+in[i*2+3])*.25f;
   if(!written&&x<4&&x> -4)continue;
-  tape[written]=(int16_t)clip(x+sos*tape[written]);
+  static int16_t lead[128];
+  int16_t next=(int16_t)clip(x+sos*tape[written]);
+  if(written<128){
+   lead[written]=next;
+   if(written==127)for(unsigned j=0;j<128;j++)tape[j]=lead[j];
+  }else tape[written]=next;
   if(++written==CAP){td_commit(CAP);break;}
  }
 }

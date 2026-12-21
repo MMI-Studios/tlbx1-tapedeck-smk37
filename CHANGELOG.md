@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1] - 2026-12-19
+
+- Added a two-pass restore that checks the backup before writing, verifies each sector and commits bank ownership last. Retry an interrupted restore with the updated updater and matching firmware.
+- Protected legacy saves during setup. The updater now saves persistent audio with the running instrument’s patches and settings. Complete restores reproduce every audio slot. Older patch-only backups leave audio unchanged.
+- Improved USB MIDI recovery and updater port selection during reconnects.
+- Fixed G8 smoothing so bypass returns to unity gain.
+- Corrected external clock startup, shifted controls and short recording handling.
+
 ## [0.1.0] - 2026-12-19
 
 - Added USB MIDI transfers for individual user patches and a persistent two-second tape. Removing the uploaded tape restores the demo.
